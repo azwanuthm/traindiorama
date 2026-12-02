@@ -2,23 +2,52 @@ import * as THREE from 'three';
 import { GRID_SIZE, TILE_SIZE, LEVEL_HEIGHT } from './state.js';
 import { gridToWorld } from './terrain.js';
 
-const DIRS = [
-  { dx: 0, dz: -1, bit: 1 }, // N
-  { dx: 1, dz: 0, bit: 2 },  // E
-  { dx: 0, dz: 1, bit: 4 },  // S
-  { dx: -1, dz: 0, bit: 8 }  // W
+// Arah kompas: 0=Utara (-Z), 1=Timur (+X), 2=Selatan (+Z), 3=Barat (-X)
+export const DIRS = [
+  { id: 0, dx: 0, dz: -1 },
+  { id: 1, dx: 1, dz: 0 },
+  { id: 2, dx: 0, dz: 1 },
+  { id: 3, dx: -1, dz: 0 }
 ];
 
-function getNeighbors(grid, x, z) {
+export function getConnectedDirs(grid, x, z) {
   const list = [];
   for (const d of DIRS) {
     const nx = x + d.dx;
     const nz = z + d.dz;
     if (nx >= 0 && nx < GRID_SIZE && nz >= 0 && nz < GRID_SIZE && grid[nz][nx].track) {
-      list.push({ ...d, cell: grid[nz][nx] });
+      list.push({ ...d, nx, nz, cell: grid[nz][nx] });
     }
   }
   return list;
+}
+
+export function getEdgePoint(grid, x, z, dirObj) {
+  const cell = grid[z][x];
+  const { wx, wz } = gridToWorld(x, z);
+  const y = cell.trackElevation * LEVEL_HEIGHT + 0.14;
+  const ny = dirObj.cell.trackElevation * LEVEL_HEIGHT + 0.14;
+  return new THREE.Vector3(
+    wx + dirObj.dx * (TILE_SIZE / 2),
+    (y + ny) / 2,
+    wz + dirObj.dz * (TILE_SIZE / 2)
+  );
+}
+
+// Bina lengkung dalaman bagi petak (x, z) dari arah masuk (inDirId) ke arah keluar (outDirId)
+export function getTileCurve(grid, x, z, inDirId, outDirId) {
+  const cell = grid[z][x];
+  const { wx, wz } = gridToWorld(x, z);
+  const center = new THREE.Vector3(wx, cell.trackElevation * LEVEL_HEIGHT + 0.14, wz);
+
+  const conns = getConnectedDirs(grid, x, z);
+  const inDir = conns.find((c) => c.id === inDirId);
+  const outDir = conns.find((c) => c.id === outDirId);
+
+  const pStart = inDir ? getEdgePoint(grid, x, z, inDir) : center.clone();
+  const pEnd = outDir ? getEdgePoint(grid, x, z, outDir) : center.clone();
+
+  return new THREE.QuadraticBezierCurve3(pStart, center, pEnd);
 }
 
 export function buildTracks(grid, trackGroup) {
@@ -27,8 +56,9 @@ export function buildTracks(grid, trackGroup) {
   }
 
   const woodMat = new THREE.MeshStandardMaterial({ color: 0x6d4c41, roughness: 0.9 });
-  const railMat = new THREE.MeshStandardMaterial({ color: 0x455a64, metalness: 0.5, roughness: 0.4 });
+  const railMat = new THREE.MeshStandardMaterial({ color: 0x455a64, metalness: 0.55, roughness: 0.35 });
   const bridgeMat = new THREE.MeshStandardMaterial({ color: 0x8d6e63, roughness: 0.85 });
+  const railGuardMat = new THREE.MeshStandardMaterial({ color: 0x5d4037, roughness: 0.85 });
   const stoneMat = new THREE.MeshStandardMaterial({ color: 0x90a4ae, roughness: 0.9 });
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 1.0 });
 
@@ -39,34 +69,54 @@ export function buildTracks(grid, trackGroup) {
 
       const { wx, wz } = gridToWorld(x, z);
       const y = cell.trackElevation * LEVEL_HEIGHT;
-      const neighbors = getNeighbors(grid, x, z);
+      const conns = getConnectedDirs(grid, x, z);
 
-      // Jambatan / Viaduct jika di atas air atau lebih tinggi dari tanah
+      // 1. Jambatan / Viaduct (berorientasi ikut arah rel!)
       if (cell.elevation < cell.trackElevation && !cell.tunnel) {
-        const deck = new THREE.Mesh(new THREE.BoxGeometry(TILE_SIZE, 0.16, TILE_SIZE * 0.65), bridgeMat);
-        deck.position.set(wx, y - 0.08, wz);
+        const isNS = conns.some((c) => c.dx === 0);
+        const bridgeGroup = new THREE.Group();
+        bridgeGroup.position.set(wx, y, wz);
+        if (isNS) bridgeGroup.rotation.y = Math.PI / 2;
+
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(TILE_SIZE, 0.16, TILE_SIZE * 0.68), bridgeMat);
+        deck.position.y = -0.08;
         deck.castShadow = true;
         deck.receiveShadow = true;
-        trackGroup.add(deck);
+        bridgeGroup.add(deck);
 
+        // Pagar tepi jambatan
+        [-0.58, 0.58].forEach((rz) => {
+          const guard = new THREE.Mesh(new THREE.BoxGeometry(TILE_SIZE, 0.18, 0.08), railGuardMat);
+          guard.position.set(0, 0.09, rz);
+          guard.castShadow = true;
+          bridgeGroup.add(guard);
+        });
+
+        // Tiang penyokong
         const pillarH = y;
-        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.32, pillarH, 0.32), bridgeMat);
-        pillar.position.set(wx, pillarH / 2, wz);
+        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.34, pillarH, 0.34), bridgeMat);
+        pillar.position.y = -pillarH / 2;
         pillar.castShadow = true;
-        trackGroup.add(pillar);
+        bridgeGroup.add(pillar);
+
+        trackGroup.add(bridgeGroup);
       }
 
-      // Gerbang Terowong jika petak ini adalah terowong & bersempadan dengan petak bukan terowong
+      // 2. Gerbang Terowong
       if (cell.tunnel) {
-        for (const n of neighbors) {
+        for (const n of conns) {
           if (!n.cell.tunnel) {
             const portal = new THREE.Group();
-            const arch = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.35, 0.35), stoneMat);
-            arch.position.y = 0.68;
+            const arch = new THREE.Mesh(new THREE.BoxGeometry(1.56, 1.38, 0.38), stoneMat);
+            arch.position.y = 0.69;
             arch.castShadow = true;
             portal.add(arch);
 
-            const hole = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.95, 0.38), darkMat);
+            const trim = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.16, 0.44), stoneMat);
+            trim.position.y = 1.4;
+            portal.add(trim);
+
+            const hole = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.96, 0.42), darkMat);
             hole.position.y = 0.48;
             portal.add(hole);
 
@@ -75,104 +125,99 @@ export function buildTracks(grid, trackGroup) {
             trackGroup.add(portal);
           }
         }
-        continue; // Rel di dalam bukit tidak perlu dilukis penuh
+        continue;
       }
 
-      // Lukis segmen rel ke setiap jiran (sokong cerun / ramp secara automatik!)
-      if (neighbors.length === 0) {
-        // Petak rel tunggal
-        addSegment(trackGroup, new THREE.Vector3(wx - 0.8, y, wz), new THREE.Vector3(wx + 0.8, y, wz), woodMat, railMat);
+      // 3. Lukisan Rel (Selekoh Melengkung vs Lurus vs Simpang)
+      if (conns.length === 0) {
+        addCurvedRail(
+          trackGroup,
+          new THREE.QuadraticBezierCurve3(
+            new THREE.Vector3(wx - 0.85, y, wz),
+            new THREE.Vector3(wx, y, wz),
+            new THREE.Vector3(wx + 0.85, y, wz)
+          ),
+          woodMat,
+          railMat
+        );
+      } else if (conns.length === 1) {
+        const pEdge = getEdgePoint(grid, x, z, conns[0]);
+        pEdge.y -= 0.14;
+        const pCenter = new THREE.Vector3(wx, y, wz);
+        addCurvedRail(trackGroup, new THREE.QuadraticBezierCurve3(pEdge, pCenter, pCenter), woodMat, railMat);
+      } else if (conns.length === 2) {
+        // Lurus atau Selekoh 90° melengkung licin!
+        const p1 = getEdgePoint(grid, x, z, conns[0]);
+        const p2 = getEdgePoint(grid, x, z, conns[1]);
+        p1.y -= 0.14;
+        p2.y -= 0.14;
+        const pMid = new THREE.Vector3(wx, y, wz);
+        addCurvedRail(trackGroup, new THREE.QuadraticBezierCurve3(p1, pMid, p2), woodMat, railMat);
       } else {
-        for (const n of neighbors) {
-          const ny = n.cell.trackElevation * LEVEL_HEIGHT;
-          const midY = (y + ny) / 2;
-          const start = new THREE.Vector3(wx, y, wz);
-          const end = new THREE.Vector3(
-            wx + n.dx * (TILE_SIZE / 2),
-            midY,
-            wz + n.dz * (TILE_SIZE / 2)
-          );
-          addSegment(trackGroup, start, end, woodMat, railMat);
+        // Simpang T atau X (3 atau 4 cabang) + Tuil Suis Visual
+        const pMid = new THREE.Vector3(wx, y, wz);
+        for (const c of conns) {
+          const pEdge = getEdgePoint(grid, x, z, c);
+          pEdge.y -= 0.14;
+          addCurvedRail(trackGroup, new THREE.QuadraticBezierCurve3(pMid, pMid, pEdge), woodMat, railMat);
         }
+
+        // Tuil suis simpang di penjuru petak
+        const swGroup = new THREE.Group();
+        const swBase = new THREE.Mesh(
+          new THREE.BoxGeometry(0.22, 0.12, 0.22),
+          new THREE.MeshStandardMaterial({ color: 0x37474f })
+        );
+        swBase.position.y = 0.06;
+        swGroup.add(swBase);
+
+        const lever = new THREE.Mesh(
+          new THREE.BoxGeometry(0.06, 0.34, 0.06),
+          new THREE.MeshStandardMaterial({ color: 0xef4444 })
+        );
+        lever.position.y = 0.22;
+        lever.rotation.z = (cell.switchIndex % 2 === 0 ? 1 : -1) * 0.38;
+        swGroup.add(lever);
+
+        swGroup.position.set(wx + 0.68, y, wz + 0.68);
+        trackGroup.add(swGroup);
       }
     }
   }
 }
 
-function addSegment(group, p1, p2, woodMat, railMat) {
-  const dir = new THREE.Vector3().subVectors(p2, p1);
-  const len = dir.length();
+function addCurvedRail(group, curve, woodMat, railMat) {
+  const len = curve.getLength();
   if (len < 0.05) return;
 
-  const segGroup = new THREE.Group();
-  const mid = new THREE.Vector3().addVectors(p1, p2).multiplyScalar(0.5);
-  segGroup.position.copy(mid);
-  segGroup.lookAt(p2);
+  const steps = Math.max(3, Math.round(len / 0.32));
+  const points = curve.getPoints(steps);
 
-  // Sleepers kayu
-  const count = Math.max(2, Math.round(len / 0.38));
-  for (let i = 0; i < count; i++) {
-    const t = (i + 0.5) / count - 0.5;
-    const sleeper = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.06, 0.14), woodMat);
-    sleeper.position.set(0, 0.03, t * len);
+  for (let i = 0; i < steps; i++) {
+    const p1 = points[i];
+    const p2 = points[i + 1];
+    const segLen = p1.distanceTo(p2);
+    if (segLen < 0.01) continue;
+
+    const seg = new THREE.Group();
+    const mid = new THREE.Vector3().addVectors(p1, p2).multiplyScalar(0.5);
+    seg.position.copy(mid);
+    seg.lookAt(p2);
+
+    const sleeper = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.06, 0.14), woodMat);
+    sleeper.position.y = 0.03;
     sleeper.receiveShadow = true;
-    segGroup.add(sleeper);
+    seg.add(sleeper);
+
+    const railGeo = new THREE.BoxGeometry(0.08, 0.08, segLen + 0.04);
+    const rL = new THREE.Mesh(railGeo, railMat);
+    rL.position.set(-0.32, 0.08, 0);
+    seg.add(rL);
+
+    const rR = new THREE.Mesh(railGeo, railMat);
+    rR.position.set(0.32, 0.08, 0);
+    seg.add(rR);
+
+    group.add(seg);
   }
-
-  // Dua batang rel besi
-  const railGeo = new THREE.BoxGeometry(0.08, 0.08, len + 0.06);
-  const rLeft = new THREE.Mesh(railGeo, railMat);
-  rLeft.position.set(-0.32, 0.08, 0);
-  segGroup.add(rLeft);
-
-  const rRight = new THREE.Mesh(railGeo, railMat);
-  rRight.position.set(0.32, 0.08, 0);
-  segGroup.add(rRight);
-
-  group.add(segGroup);
-}
-
-// Ekstrak laluan lengkung 3D (CatmullRomCurve3) daripada grid landasan
-export function buildTrackCurve(grid) {
-  let startCell = null;
-  for (let z = 0; z < GRID_SIZE && !startCell; z++) {
-    for (let x = 0; x < GRID_SIZE && !startCell; x++) {
-      if (grid[z][x].track) startCell = grid[z][x];
-    }
-  }
-  if (!startCell) return null;
-
-  const visited = new Set();
-  const path = [];
-  let curr = startCell;
-
-  while (curr) {
-    const key = `${curr.x},${curr.z}`;
-    visited.add(key);
-    path.push(curr);
-
-    const neighbors = getNeighbors(grid, curr.x, curr.z);
-    let next = null;
-    for (const n of neighbors) {
-      if (!visited.has(`${n.cell.x},${n.cell.z}`)) {
-        next = n.cell;
-        break;
-      }
-    }
-    curr = next;
-  }
-
-  if (path.length < 3) return null;
-
-  // Semak sama ada hujung bersambung dengan pangkal (litar tertutup)
-  const first = path[0];
-  const last = path[path.length - 1];
-  const closed = Math.abs(first.x - last.x) + Math.abs(first.z - last.z) === 1;
-
-  const points = path.map((c) => {
-    const { wx, wz } = gridToWorld(c.x, c.z);
-    return new THREE.Vector3(wx, c.trackElevation * LEVEL_HEIGHT + 0.14, wz);
-  });
-
-  return new THREE.CatmullRomCurve3(points, closed, 'catmullrom', 0.35);
 }

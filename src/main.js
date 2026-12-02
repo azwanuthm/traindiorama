@@ -12,18 +12,17 @@ import {
   loadFromLocal
 } from './state.js';
 import { buildTerrain, gridToWorld } from './terrain.js';
-import { buildTracks, buildTrackCurve } from './tracks.js';
-import { buildProps } from './props.js';
+import { buildTracks, getConnectedDirs } from './tracks.js';
+import { buildProps, createPropMeshByType } from './props.js';
 import { TrainSystem } from './train.js';
 import { playWhistle, playPop } from './audio.js';
 
-// Muat simpanan jika ada
 loadFromLocal();
 
 const container = document.getElementById('app');
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xdceefb);
-scene.fog = new THREE.Fog(0xdceefb, 45, 115);
+scene.fog = new THREE.Fog(0xdceefb, 48, 120);
 
 const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 200);
 camera.position.set(28, 28, 28);
@@ -42,13 +41,13 @@ controls.maxPolarAngle = Math.PI / 2.25;
 controls.minDistance = 10;
 controls.maxDistance = 75;
 controls.mouseButtons = {
-  LEFT: null, // Klik kiri khas untuk membina
+  LEFT: null,
   MIDDLE: THREE.MOUSE.DOLLY,
   RIGHT: THREE.MOUSE.ROTATE
 };
 
-// Pencahayaan
-const hemiLight = new THREE.HemisphereLight(0xffffff, 0xb0bec5, 0.9);
+// Pencahayaan lembut gaya diorama
+const hemiLight = new THREE.HemisphereLight(0xffffff, 0xb0bec5, 0.92);
 scene.add(hemiLight);
 
 const dirLight = new THREE.DirectionalLight(0xfffdf5, 1.25);
@@ -65,29 +64,55 @@ dirLight.shadow.camera.top = d;
 dirLight.shadow.camera.bottom = -d;
 scene.add(dirLight);
 
-// Kumpulan Objek Dunia
 const terrainGroup = new THREE.Group();
 const trackGroup = new THREE.Group();
 const propsGroup = new THREE.Group();
-scene.add(terrainGroup, trackGroup, propsGroup);
+const ghostGroup = new THREE.Group();
+scene.add(terrainGroup, trackGroup, propsGroup, ghostGroup);
 
 // Penanda Petak (Hover Highlight)
 const hoverMesh = new THREE.Mesh(
-  new THREE.BoxGeometry(TILE_SIZE + 0.08, 0.15, TILE_SIZE + 0.08),
-  new THREE.MeshBasicMaterial({ color: 0x3b82f6, transparent: true, opacity: 0.45 })
+  new THREE.BoxGeometry(TILE_SIZE + 0.06, 0.12, TILE_SIZE + 0.06),
+  new THREE.MeshBasicMaterial({ color: 0x3b82f6, transparent: true, opacity: 0.4 })
 );
 hoverMesh.visible = false;
 scene.add(hoverMesh);
 
 const trainSystem = new TrainSystem(scene);
 let pickables = [];
+let lastHoveredCell = null;
 
 function rebuildWorld() {
   pickables = buildTerrain(gameState.grid, terrainGroup);
   buildTracks(gameState.grid, trackGroup);
   buildProps(gameState.grid, propsGroup, gameState.isSunset);
-  const curve = buildTrackCurve(gameState.grid);
-  trainSystem.setCurve(curve);
+  trainSystem.syncWithGrid(gameState.grid);
+}
+
+function updateGhostPreview(cell) {
+  while (ghostGroup.children.length > 0) {
+    ghostGroup.remove(ghostGroup.children[0]);
+  }
+  if (!cell) return;
+
+  const propTools = ['pine', 'tree', 'rock', 'house', 'station', 'lighthouse', 'lamp'];
+  if (!propTools.includes(gameState.activeTool) || cell.elevation === 0 || cell.track) return;
+
+  const preview = createPropMeshByType(gameState.activeTool, gameState.isSunset, 0.5);
+  if (!preview) return;
+
+  preview.traverse((child) => {
+    if (child.isMesh) {
+      child.material = child.material.clone();
+      child.material.transparent = true;
+      child.material.opacity = 0.55;
+    }
+  });
+
+  const { wx, wz } = gridToWorld(cell.x, cell.z);
+  preview.position.set(wx, cell.elevation * LEVEL_HEIGHT, wz);
+  preview.rotation.y = gameState.propRotation * (Math.PI / 2);
+  ghostGroup.add(preview);
 }
 
 function applyLighting() {
@@ -102,7 +127,7 @@ function applyLighting() {
     scene.fog.color.setHex(0xdceefb);
     dirLight.color.setHex(0xfffdf5);
     dirLight.intensity = 1.25;
-    hemiLight.intensity = 0.9;
+    hemiLight.intensity = 0.92;
   }
   trainSystem.setSunset(gameState.isSunset);
   buildProps(gameState.grid, propsGroup, gameState.isSunset);
@@ -110,7 +135,7 @@ function applyLighting() {
 
 rebuildWorld();
 
-// Interaksi Tetikus (Raycasting)
+// Interaksi Tetikus
 const raycaster = new THREE.Raycaster();
 const mouse = new THREE.Vector2();
 let isDragging = false;
@@ -129,11 +154,23 @@ function getHoveredCell(event) {
   return null;
 }
 
-function applyTool(cell, recordHistory) {
+function applyTool(cell, isInitialClick) {
   if (!cell) return;
   const tool = gameState.activeTool;
 
-  if (recordHistory) pushHistory();
+  // Klik tunggal pada simpang rel (3+ cabang) akan menukar suis haluan!
+  if (isInitialClick && tool === 'track' && cell.track) {
+    const conns = getConnectedDirs(gameState.grid, cell.x, cell.z);
+    if (conns.length >= 3) {
+      cell.switchIndex = ((cell.switchIndex || 0) + 1) % (conns.length - 1);
+      playPop(640);
+      rebuildWorld();
+      showToast('Suis simpang ditukar!');
+      return;
+    }
+  }
+
+  if (isInitialClick) pushHistory();
 
   if (tool === 'track') {
     cell.track = true;
@@ -172,7 +209,6 @@ function applyTool(cell, recordHistory) {
     cell.prop = null;
     playPop(240);
   } else {
-    // Props: pine, tree, house, station, lamp
     if (cell.elevation >= 1 && !cell.track) {
       cell.prop = tool;
       cell.propRot = gameState.propRotation;
@@ -181,15 +217,19 @@ function applyTool(cell, recordHistory) {
   }
 
   rebuildWorld();
+  updateGhostPreview(cell);
 }
 
 renderer.domElement.addEventListener('pointermove', (e) => {
   const cell = getHoveredCell(e);
+  lastHoveredCell = cell;
+
   if (cell) {
     const { wx, wz } = gridToWorld(cell.x, cell.z);
-    const y = Math.max(0.35, cell.elevation * LEVEL_HEIGHT) + 0.08;
+    const y = Math.max(0.34, cell.elevation * LEVEL_HEIGHT) + 0.06;
     hoverMesh.position.set(wx, y, wz);
     hoverMesh.visible = true;
+    updateGhostPreview(cell);
 
     if (isDragging) {
       const key = `${cell.x},${cell.z}`;
@@ -200,6 +240,7 @@ renderer.domElement.addEventListener('pointermove', (e) => {
     }
   } else {
     hoverMesh.visible = false;
+    updateGhostPreview(null);
   }
 });
 
@@ -218,7 +259,7 @@ window.addEventListener('pointerup', () => {
   lastTileKey = '';
 });
 
-// Kawalan Papan Kekunci (WASD, R, Ctrl+Z, H)
+// Kawalan Papan Kekunci
 const keys = {};
 window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
@@ -226,6 +267,7 @@ window.addEventListener('keydown', (e) => {
 
   if (k === 'r') {
     gameState.propRotation = (gameState.propRotation + 1) % 4;
+    updateGhostPreview(lastHoveredCell);
     showToast(`Putaran objek: ${gameState.propRotation * 90}°`);
   } else if ((e.ctrlKey || e.metaKey) && k === 'z') {
     e.preventDefault();
@@ -242,7 +284,6 @@ window.addEventListener('keyup', (e) => {
   keys[e.key.toLowerCase()] = false;
 });
 
-// UI & Butang
 function showToast(msg) {
   const t = document.getElementById('toast');
   t.textContent = msg;
@@ -255,6 +296,10 @@ function togglePhotoMode() {
   document.body.classList.toggle('photo-mode');
   const isPhoto = document.body.classList.contains('photo-mode');
   document.getElementById('photo-exit').classList.toggle('hidden', !isPhoto);
+  if (isPhoto) {
+    hoverMesh.visible = false;
+    updateGhostPreview(null);
+  }
 }
 
 document.querySelectorAll('.tool-btn').forEach((btn) => {
@@ -262,6 +307,7 @@ document.querySelectorAll('.tool-btn').forEach((btn) => {
     document.querySelectorAll('.tool-btn').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
     gameState.activeTool = btn.dataset.tool;
+    updateGhostPreview(lastHoveredCell);
   });
 });
 
@@ -278,6 +324,12 @@ speedSlider.addEventListener('input', () => {
 });
 
 document.getElementById('btn-whistle').addEventListener('click', playWhistle);
+document.getElementById('btn-flip').addEventListener('click', () => {
+  trainSystem.flipDirection();
+  playPop(500);
+  showToast('Arah lokomotif diterbalikkan');
+});
+
 document.getElementById('btn-undo').addEventListener('click', () => {
   if (undoHistory()) {
     rebuildWorld();
@@ -294,7 +346,7 @@ document.getElementById('btn-export').addEventListener('click', () => {
   const blob = new Blob([JSON.stringify(gameState.grid, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = 'diorama-kereta-api.json';
+  a.download = 'diorama-kereta-api-v3.json';
   a.click();
   showToast('Fail JSON dieksport!');
 });
@@ -344,20 +396,17 @@ btnTime.addEventListener('click', () => {
 document.getElementById('btn-photo').addEventListener('click', togglePhotoMode);
 document.getElementById('btn-exit-photo').addEventListener('click', togglePhotoMode);
 
-// Responsif Skrin
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-// Gelung Animasi Utama
 const clock = new THREE.Clock();
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
 
-  // Kawalan pan WASD
   const panSpeed = 18 * dt;
   const forward = new THREE.Vector3();
   camera.getWorldDirection(forward);
@@ -384,7 +433,7 @@ function animate() {
 
   trainSystem.update(dt, gameState.trainSpeed);
 
-  if (gameState.followCam && trainSystem.curve) {
+  if (gameState.followCam && trainSystem.currTile) {
     const headPos = trainSystem.getHeadPosition();
     controls.target.lerp(headPos, 0.08);
   }

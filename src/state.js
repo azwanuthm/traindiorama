@@ -1,7 +1,7 @@
 export const GRID_SIZE = 24;
 export const TILE_SIZE = 2;
-export const LEVEL_HEIGHT = 0.9;
-export const STORAGE_KEY = 'diorama_kereta_api_v2';
+export const LEVEL_HEIGHT = 0.85;
+export const STORAGE_KEY = 'diorama_kereta_api_v3';
 
 export function createEmptyGrid() {
   const grid = [];
@@ -15,7 +15,8 @@ export function createEmptyGrid() {
         track: false,
         trackElevation: 1,
         tunnel: false,
-        prop: null, // 'pine' | 'tree' | 'house' | 'station' | 'lamp'
+        switchIndex: 0, // Untuk memilih cabang di simpang T/X
+        prop: null, // 'pine' | 'tree' | 'rock' | 'house' | 'station' | 'lighthouse' | 'lamp'
         propRot: 0
       });
     }
@@ -29,12 +30,20 @@ export function createDefaultMap() {
 
   // Sungai melengkung merentasi pulau
   for (let z = 0; z < GRID_SIZE; z++) {
-    const cx = Math.round(11 + Math.sin(z * 0.35) * 2.5);
+    const cx = Math.round(11 + Math.sin(z * 0.34) * 2.3);
     for (let dx = -1; dx <= 0; dx++) {
       const x = cx + dx;
       if (x >= 0 && x < GRID_SIZE) {
         grid[z][x].elevation = 0;
       }
+    }
+  }
+
+  // Tasik kecil di penjuru barat daya untuk Rumah Api
+  for (let z = 19; z < GRID_SIZE; z++) {
+    for (let x = 0; x <= 4; x++) {
+      if (z === 19 && x === 4) continue;
+      grid[z][x].elevation = 0;
     }
   }
 
@@ -47,16 +56,12 @@ export function createDefaultMap() {
     }
   }
 
-  // Bukit kecil di tenggara
-  for (let z = 15; z <= 19; z++) {
-    for (let x = 16; x <= 20; x++) {
-      if (grid[z][x].elevation > 0) {
-        grid[z][x].elevation = (z >= 16 && z <= 18 && x >= 17 && x <= 19) ? 2 : 1;
-      }
-    }
-  }
+  // Tanjung tinggi untuk Rumah Api di tepi tasik
+  grid[18][3].elevation = 2;
+  grid[18][4].elevation = 2;
+  grid[19][4].elevation = 2;
 
-  // Litar kereta api lalai (segi empat kemas merentasi sungai & terowong)
+  // Litar utama kereta api (segi empat kemas merentasi sungai & terowong)
   const loopCoords = [];
   for (let x = 5; x <= 18; x++) loopCoords.push([x, 6]);
   for (let z = 7; z <= 17; z++) loopCoords.push([18, z]);
@@ -67,11 +72,9 @@ export function createDefaultMap() {
     const cell = grid[z][x];
     cell.track = true;
     if (cell.elevation >= 2 && z === 6 && x >= 5 && x <= 8) {
-      // Terowong menembusi bukit!
       cell.trackElevation = 1;
       cell.tunnel = true;
     } else if (cell.elevation === 0) {
-      // Jambatan di atas sungai
       cell.trackElevation = 1;
       cell.tunnel = false;
     } else {
@@ -84,7 +87,7 @@ export function createDefaultMap() {
   grid[6][4].elevation = 1;
   grid[6][9].elevation = 1;
 
-  // Stesen & Rumah
+  // Stesen Kereta Api & Kampung Tudor
   grid[18][14].prop = 'station';
   grid[18][14].propRot = 0;
 
@@ -92,6 +95,7 @@ export function createDefaultMap() {
     [15, 19, 0],
     [13, 19, 1],
     [16, 14, 2],
+    [14, 13, 0],
     [7, 15, 1],
     [8, 14, 0]
   ];
@@ -102,9 +106,25 @@ export function createDefaultMap() {
     }
   }
 
-  // Lampu jalan dekat stesen
+  // Rumah Api di tanjung
+  grid[18][3].prop = 'lighthouse';
+  grid[18][3].propRot = 1;
+
+  // Lampu jalan dekat stesen & pekan
   if (!grid[18][13].track) grid[18][13].prop = 'lamp';
   if (!grid[18][15].track) grid[18][15].prop = 'lamp';
+  if (!grid[15][14].track) grid[15][14].prop = 'lamp';
+
+  // Batu-batu tebing & sungai
+  const rocks = [
+    [4, 5], [8, 5], [9, 11], [13, 8], [18, 4], [2, 17], [4, 18]
+  ];
+  for (const [x, z] of rocks) {
+    if (!grid[z][x].track && !grid[z][x].prop && grid[z][x].elevation >= 1) {
+      grid[z][x].prop = 'rock';
+      grid[z][x].propRot = (x + z) % 4;
+    }
+  }
 
   // Taburan pokok semula jadi
   const trees = [
@@ -112,12 +132,12 @@ export function createDefaultMap() {
     [6, 5, 'pine'], [7, 7, 'pine'], [6, 8, 'pine'], [8, 8, 'tree'],
     [15, 3, 'tree'], [16, 4, 'pine'], [19, 4, 'pine'], [20, 6, 'tree'],
     [21, 9, 'pine'], [20, 12, 'tree'], [21, 15, 'pine'], [19, 19, 'tree'],
-    [3, 14, 'tree'], [2, 18, 'pine'], [4, 20, 'tree'], [9, 20, 'pine']
+    [3, 13, 'tree'], [2, 15, 'pine'], [7, 20, 'tree'], [16, 21, 'pine']
   ];
   for (const [x, z, type] of trees) {
     if (!grid[z][x].track && !grid[z][x].prop && grid[z][x].elevation >= 1) {
       grid[z][x].prop = type;
-      grid[z][x].propRot = Math.floor(Math.random() * 4);
+      grid[z][x].propRot = (x * 3 + z) % 4;
     }
   }
 
