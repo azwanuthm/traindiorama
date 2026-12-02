@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Diorama Kereta Api — Sandbox 3D</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <div id="app"></div>
+
+  <!-- Top Left: Title & Quick Actions -->
+  <div id="top-left" class="ui-panel">
+    <div class="brand">
+      <span class="brand-icon">🚂</span>
+      <div>
+        <h1>Diorama Kereta Api</h1>
+        <p>Pulau 24×24 • Fasa 2 (Bukit & Terowong)</p>
+      </div>
+    </div>
+    <div class="quick-actions">
+      <button id="btn-undo" title="Undo (Ctrl+Z)">↩️ Undo</button>
+      <button id="btn-save" title="Simpan ke Pelayar">💾 Simpan</button>
+      <button id="btn-export" title="Eksport Fail JSON">📤 Eksport</button>
+      <button id="btn-import" title="Import Fail JSON">📥 Import</button>
+      <input type="file" id="file-import" accept=".json" style="display:none" />
+    </div>
+  </div>
+
+  <!-- Top Right: Camera, Lighting & Photo Mode -->
+  <div id="top-right" class="ui-panel">
+    <button id="btn-cam" title="Tukar Mod Kamera">🎥 Kamera Bebas</button>
+    <button id="btn-time" title="Tukar Suasana Cahaya">☀️ Pagi Cerah</button>
+    <button id="btn-photo" title="Mod Foto (Tekan H)">📷 Mod Foto</button>
+  </div>
+
+  <!-- Photo Mode Exit Hint -->
+  <div id="photo-exit" class="hidden">
+    <button id="btn-exit-photo">Keluar Mod Foto (H)</button>
+  </div>
+
+  <!-- Bottom Center: Build Toolbar -->
+  <div id="toolbar" class="ui-panel">
+    <div class="tool-group">
+      <button class="tool-btn active" data-tool="track" title="Bina Landasan (Klik & Seret)">
+        <span class="icon">🛤️</span><span>Landasan</span>
+      </button>
+      <button class="tool-btn" data-tool="tunnel" title="Bina Terowong menembusi bukit">
+        <span class="icon">🚇</span><span>Terowong</span>
+      </button>
+      <button class="tool-btn" data-tool="raise" title="Naikkan Paras Tanah / Bukit">
+        <span class="icon">⛰️</span><span>Naik (+)</span>
+      </button>
+      <button class="tool-btn" data-tool="lower" title="Turunkan Paras Tanah / Gali Air">
+        <span class="icon">🌊</span><span>Turun (-)</span>
+      </button>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="tool-group">
+      <button class="tool-btn" data-tool="pine" title="Letak Pokok Pain">
+        <span class="icon">🌲</span><span>Pain</span>
+      </button>
+      <button class="tool-btn" data-tool="tree" title="Letak Pokok Bulat">
+        <span class="icon">🌳</span><span>Pokok</span>
+      </button>
+      <button class="tool-btn" data-tool="house" title="Letak Rumah (Tekan R untuk putar)">
+        <span class="icon">🏠</span><span>Rumah</span>
+      </button>
+      <button class="tool-btn" data-tool="station" title="Letak Stesen (Tekan R untuk putar)">
+        <span class="icon">🚉</span><span>Stesen</span>
+      </button>
+      <button class="tool-btn" data-tool="lamp" title="Letak Lampu Jalan">
+        <span class="icon">🏮</span><span>Lampu</span>
+      </button>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="tool-group">
+      <button class="tool-btn danger" data-tool="erase" title="Padam Rel atau Objek">
+        <span class="icon">🧹</span><span>Padam</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Bottom Right: Train Controls -->
+  <div id="train-panel" class="ui-panel">
+    <div class="train-header">
+      <span>Kelajuan Kereta Api</span>
+      <span id="speed-label">Sederhana</span>
+    </div>
+    <input type="range" id="speed-slider" min="-1" max="3" step="0.5" value="1.5" />
+    <div class="train-actions">
+      <button id="btn-whistle">💨 Wisel</button>
+      <button id="btn-reset" title="Muat Semula Peta Lalai">🔄 Peta Asal</button>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="hidden"></div>
+
+  <!-- Controls Hint -->
+  <div id="controls-hint">
+    Klik Kiri: Bina • Klik Kanan + Seret: Putar • Skrol: Zum • WASD: Gerak • R: Putar Objek • Ctrl+Z: Undo
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
