@@ -15,7 +15,7 @@
       <span class="brand-icon">🚂</span>
       <div>
         <h1>Diorama Kereta Api</h1>
-        <p>Pulau 24×24 • Fasa 2 (Bukit & Terowong)</p>
+        <p>Pulau 24×24 • Model & Enjin Rel v3</p>
       </div>
     </div>
     <div class="quick-actions">
@@ -42,7 +42,7 @@
   <!-- Bottom Center: Build Toolbar -->
   <div id="toolbar" class="ui-panel">
     <div class="tool-group">
-      <button class="tool-btn active" data-tool="track" title="Bina Landasan (Klik & Seret)">
+      <button class="tool-btn active" data-tool="track" title="Bina Landasan (Klik & Seret) / Klik Simpang untuk Tukar Suis">
         <span class="icon">🛤️</span><span>Landasan</span>
       </button>
       <button class="tool-btn" data-tool="tunnel" title="Bina Terowong menembusi bukit">
@@ -62,14 +62,20 @@
       <button class="tool-btn" data-tool="pine" title="Letak Pokok Pain">
         <span class="icon">🌲</span><span>Pain</span>
       </button>
-      <button class="tool-btn" data-tool="tree" title="Letak Pokok Bulat">
+      <button class="tool-btn" data-tool="tree" title="Letak Pokok Rimbun">
         <span class="icon">🌳</span><span>Pokok</span>
       </button>
-      <button class="tool-btn" data-tool="house" title="Letak Rumah (Tekan R untuk putar)">
+      <button class="tool-btn" data-tool="rock" title="Letak Batu Tebing">
+        <span class="icon">🪨</span><span>Batu</span>
+      </button>
+      <button class="tool-btn" data-tool="house" title="Letak Rumah Kampung (R untuk putar)">
         <span class="icon">🏠</span><span>Rumah</span>
       </button>
-      <button class="tool-btn" data-tool="station" title="Letak Stesen (Tekan R untuk putar)">
+      <button class="tool-btn" data-tool="station" title="Letak Stesen Kereta Api (R untuk putar)">
         <span class="icon">🚉</span><span>Stesen</span>
+      </button>
+      <button class="tool-btn" data-tool="lighthouse" title="Letak Rumah Api (R untuk putar)">
+        <span class="icon">🗼</span><span>Rumah Api</span>
       </button>
       <button class="tool-btn" data-tool="lamp" title="Letak Lampu Jalan">
         <span class="icon">🏮</span><span>Lampu</span>
@@ -88,13 +94,14 @@
   <!-- Bottom Right: Train Controls -->
   <div id="train-panel" class="ui-panel">
     <div class="train-header">
-      <span>Kelajuan Kereta Api</span>
+      <span>Kelajuan Lokomotif</span>
       <span id="speed-label">Sederhana</span>
     </div>
     <input type="range" id="speed-slider" min="-1" max="3" step="0.5" value="1.5" />
     <div class="train-actions">
       <button id="btn-whistle">💨 Wisel</button>
-      <button id="btn-reset" title="Muat Semula Peta Lalai">🔄 Peta Asal</button>
+      <button id="btn-flip" title="Tukar Arah Lokomotif">🔁 Pusing</button>
+      <button id="btn-reset" title="Muat Semula Peta Lalai">🔄 Asal</button>
     </div>
   </div>
 
@@ -103,7 +110,7 @@
 
   <!-- Controls Hint -->
   <div id="controls-hint">
-    Klik Kiri: Bina • Klik Kanan + Seret: Putar • Skrol: Zum • WASD: Gerak • R: Putar Objek • Ctrl+Z: Undo
+    Klik Kiri: Bina / Tukar Suis Simpang • Klik Kanan + Seret: Putar • Skrol: Zum • WASD: Gerak • R: Putar Objek • Ctrl+Z: Undo
   </div>
 
   <script type="module" src="/src/main.js"></script>
